@@ -74,15 +74,19 @@ final class Vigia {
         guard ativa, !chave.isEmpty, estado == .desligada, !foneNoIPhone else { return }
         estado = .verificando
         ultimaVigia = Date()
+        // o iOS só deixa começar áudio em segundo plano logo no início da ação do
+        // Atalhos: liga já e só depois confere com o notebook
+        guard ligarAudio() else { return }
         // o notebook pode levar vários segundos para terminar de conectar o fone
         for tentativa in 0..<15 {
+            if estado != .verificando { return }  // desarmada no meio do caminho
             if await foneNoNotebook() == true {
-                iniciar()
+                comecarLeitura()
                 return
             }
             if tentativa < 14 { try? await Task.sleep(for: .seconds(2)) }
         }
-        estado = .desligada
+        desarmar()
     }
 
     func desarmar() {
@@ -98,7 +102,8 @@ final class Vigia {
         estado = .desligada
     }
 
-    private func iniciar() {
+    /// Sessão de áudio mínima que mantém o app rodando em segundo plano.
+    private func ligarAudio() -> Bool {
         let sessao = AVAudioSession.sharedInstance()
         do {
             // misturado: nunca interrompe nem abaixa o que estiver tocando
@@ -112,11 +117,16 @@ final class Vigia {
             silencio.volume = 0
             silencio.play()
             player = silencio
+            return true
         } catch {
             aviso = "Não consegui ligar o áudio: \(error.localizedDescription)"
             estado = .desligada
-            return
+            return false
         }
+    }
+
+    private func comecarLeitura() {
+        let sessao = AVAudioSession.sharedInstance()
         tocavaAntes = sessao.secondaryAudioShouldBeSilencedHint
         estado = .vigiando
         aviso = nil
