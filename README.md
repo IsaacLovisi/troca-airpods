@@ -69,8 +69,8 @@ API (todas as rotas pedem `Authorization: Bearer <chave>`):
 Cada versão do código é compilada pelo GitHub Actions num Mac, com o Xcode. O `.ipa` gerado não tem assinatura, e o xtool assina com o seu Apple ID na hora de instalar:
 
 ```sh
-# baixa o .ipa da última compilação (ou pela aba Actions / Releases no GitHub)
-gh run download -R IsaacLovisi/troca-airpods -n TrocaAirPods
+# baixa o .ipa da última Release
+curl -fLO https://github.com/IsaacLovisi/troca-airpods/releases/latest/download/TrocaAirPods.ipa
 
 # uma vez só: login no Apple ID (a senha vai só para a Apple)
 xtool auth login
@@ -81,7 +81,13 @@ xtool install TrocaAirPods.ipa
 
 Na primeira vez, o iPhone pede para confiar no desenvolvedor: **Ajustes → Geral → VPN e Gerenciamento de Dispositivos → [seu Apple ID] → Confiar**. Se o iOS pedir, ative o **Modo de Desenvolvedor** em Ajustes → Privacidade e Segurança.
 
-> Com Apple ID gratuito, a assinatura vale **7 dias**. Para renovar, rode `xtool install TrocaAirPods.ipa` de novo com o iPhone no cabo. Com a conta de desenvolvedor paga, vale 1 ano.
+> Com Apple ID gratuito, a assinatura vale **7 dias** (com a conta de desenvolvedor paga, 1 ano). Para não precisar lembrar, use o `linux/troca-airpods-renovar.sh` como serviço: ele guarda quando o app foi instalado, avisa no computador a partir do 5º dia e, assim que o iPhone é plugado e confiado, baixa a última Release e reinstala sozinho.
+>
+> ```sh
+> curl -fsSL https://raw.githubusercontent.com/IsaacLovisi/troca-airpods/main/linux/troca-airpods-renovar.sh -o ~/.local/bin/troca-airpods-renovar.sh
+> chmod +x ~/.local/bin/troca-airpods-renovar.sh
+> systemd-run --user --unit troca-airpods-renovar ~/.local/bin/troca-airpods-renovar.sh   # ou crie um serviço permanente
+> ```
 
 ### Configurar
 
