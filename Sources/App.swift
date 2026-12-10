@@ -69,6 +69,7 @@ struct Tela: View {
                 }
             }
             .navigationTitle("Troca AirPods")
+            .task { Vigia.pedirPermissaoDeNotificacao() }
         }
     }
 

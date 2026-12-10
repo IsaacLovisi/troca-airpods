@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import UserNotifications
 
 /// Puxa o AirPods do notebook para o iPhone quando algo começa a tocar aqui.
 ///
@@ -176,7 +177,28 @@ final class Vigia {
         guard let resposta = await pedir("soltar", metodo: "POST") else { return }
         if resposta["ok"] as? Bool == true {
             ultimaTroca = Date()
+            avisarTroca()
         }
+    }
+
+    /// Notificação silenciosa que dispara a automação "Definir Destino da Reprodução"
+    /// do Atalhos: é ela que faz o iPhone pegar o fone na hora (o iOS não deixa um app
+    /// escolher a saída de áudio sozinho). Some depois de alguns segundos.
+    private func avisarTroca() {
+        let conteudo = UNMutableNotificationContent()
+        conteudo.title = "Trazendo o AirPods"
+        conteudo.body = "O notebook soltou o fone."
+        conteudo.interruptionLevel = .passive
+        let id = "troca-airpods"
+        let central = UNUserNotificationCenter.current()
+        central.add(UNNotificationRequest(identifier: id, content: conteudo, trigger: nil))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            central.removeDeliveredNotifications(withIdentifiers: [id])
+        }
+    }
+
+    static func pedirPermissaoDeNotificacao() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
     }
 
     /// nil quando o notebook não respondeu.
