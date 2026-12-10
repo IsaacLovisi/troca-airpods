@@ -1,0 +1,107 @@
+# Troca AirPods
+
+Troca automática do AirPods entre **iPhone e um computador Linux**, nos dois sentidos, parecida com a da Apple entre iPhone e Mac:
+
+- **Deu Play no computador** → o AirPods vem para o computador.
+- **Começou a tocar algo no iPhone** (Spotify, YouTube, áudio do WhatsApp, qualquer app) → o computador solta o AirPods e ele vai para o iPhone.
+
+A troca da Apple funciona pelo iCloud, que o Linux não tem. Aqui, o iPhone e o computador conversam pelo [Tailscale](https://tailscale.com): funciona em casa, na rua, no 4G, sem abrir nada para a internet.
+
+*English summary at the end.*
+
+## Como funciona
+
+```
+ iPhone (app Troca AirPods)                     Computador Linux (troca-airpods.py)
+ ───────────────────────────                    ───────────────────────────────────
+ algo começou a tocar aqui ──── POST /soltar ──▶ pausa o que toca aqui e desconecta
+ e o fone está no computador    (via Tailscale)  o AirPods; o iPhone pega em seguida
+
+                                                 deu Play aqui (MPRIS) ─▶ conecta o
+                                                 AirPods (o iPhone solta sozinho)
+```
+
+### Bateria do iPhone
+
+O iOS não acorda nenhum app quando outro começa a tocar. Para perceber, o app precisa de uma sessão de áudio ativa, então ele **só fica ligado enquanto o AirPods está no computador**:
+
+1. Uma automação do Atalhos ("AirPods desconectou") chama a ação **Vigiar áudio do iPhone**, que roda em segundo plano sem abrir o app. Antes de ligar, ela confirma com o computador que o fone está mesmo lá.
+2. Enquanto vigia, o app toca silêncio **misturado** (nunca interrompe nem abaixa a sua música), pede ao iOS a menor taxa de amostragem e o maior buffer possíveis, e lê **uma vez por segundo** (com folga para o iOS agrupar) um valor do sistema que diz se outro app está tocando. Rede só no momento da troca.
+3. Assim que o AirPods chega no iPhone, o app desliga tudo e é suspenso. A cada 5 minutos ele também confere com o computador e desliga se o fone foi guardado na caixinha.
+
+## O que você precisa
+
+- iPhone com iOS 17 ou mais novo
+- Computador Linux com BlueZ (Bluetooth), PipeWire ou PulseAudio, Python 3 e PyGObject
+- [Tailscale](https://tailscale.com) no iPhone e no computador, na mesma conta
+- Para instalar o app sem Mac: [xtool](https://github.com/xtool-org/xtool), um Apple ID (o gratuito serve) e um cabo USB
+
+## 1. Computador (Linux)
+
+```sh
+mkdir -p ~/.local/bin ~/.config/systemd/user
+curl -fsSL https://raw.githubusercontent.com/IsaacLovisi/troca-airpods/main/linux/troca-airpods.py -o ~/.local/bin/troca-airpods.py
+curl -fsSL https://raw.githubusercontent.com/IsaacLovisi/troca-airpods/main/linux/troca-airpods.service -o ~/.config/systemd/user/troca-airpods.service
+systemctl --user enable --now troca-airpods
+
+python3 ~/.local/bin/troca-airpods.py --mostrar-chave   # endereço e chave para o iPhone
+```
+
+O servidor escuta **só no IP do Tailscale** (porta 8765) e exige a chave, que fica em `~/.config/troca-airpods/config.json`. Nesse arquivo também dá para escolher o AirPods pelo MAC (`"device"`), a porta e a interface.
+
+O que ele faz:
+
+- **Play em qualquer player com MPRIS** (Firefox, Chrome, Spotify, mpv…) → conecta o AirPods. Enquanto o fone chega (uns 3 s), a saída atual fica muda e depois volta exatamente como estava, para o som não escapar no alto-falante.
+- **O AirPods saiu do computador** (o iPhone pegou, a caixinha foi fechada) → pausa o que estava tocando, como o iPhone faz.
+
+API (todas as rotas pedem `Authorization: Bearer <chave>`):
+
+| Rota | O que faz |
+| --- | --- |
+| `POST /soltar` | pausa os players e desconecta o AirPods |
+| `POST /pegar` | conecta o AirPods no computador |
+| `GET /estado` | `{"ok": true, "conectado_no_notebook": true/false}` |
+
+## 2. iPhone
+
+### Instalar o app
+
+Cada versão do código é compilada pelo GitHub Actions num Mac, com o Xcode. O `.ipa` gerado não tem assinatura, e o xtool assina com o seu Apple ID na hora de instalar:
+
+```sh
+# baixa o .ipa da última compilação (ou pela aba Actions / Releases no GitHub)
+gh run download -R IsaacLovisi/troca-airpods -n TrocaAirPods
+
+# uma vez só: login no Apple ID (a senha vai só para a Apple)
+xtool auth login
+
+# iPhone no cabo, desbloqueado, "Confiar neste computador"
+xtool install TrocaAirPods.ipa
+```
+
+Na primeira vez, o iPhone pede para confiar no desenvolvedor: **Ajustes → Geral → VPN e Gerenciamento de Dispositivos → [seu Apple ID] → Confiar**. Se o iOS pedir, ative o **Modo de Desenvolvedor** em Ajustes → Privacidade e Segurança.
+
+> Com Apple ID gratuito, a assinatura vale **7 dias**. Para renovar, rode `xtool install TrocaAirPods.ipa` de novo com o iPhone no cabo. Com a conta de desenvolvedor paga, vale 1 ano.
+
+### Configurar
+
+1. Abra o **Troca AirPods**, cole o **endereço** e a **chave** que o `--mostrar-chave` mostrou e toque em **Testar conexão**.
+2. No app **Atalhos** → **Automação** → **+** → **Bluetooth** → escolha o seu AirPods → **For Desconectado** → **Executar Imediatamente** → ação **Vigiar áudio do iPhone** (do app Troca AirPods).
+
+Pronto. Opcional: a ação **Puxar o AirPods para o iPhone** serve para Toque nas Costas, botão de Ação ou Siri ("Puxar o AirPods com Troca AirPods").
+
+## Compilar você mesmo
+
+Faça um fork: o GitHub Actions compila em todo push (`.github/workflows/build.yml`), e uma tag `v*` cria uma Release com o `.ipa`. O projeto do Xcode é gerado pelo [XcodeGen](https://github.com/yonaskolb/XcodeGen) a partir do `project.yml`. Se tiver um Mac, rode `xcodegen generate` e abra no Xcode.
+
+## English summary
+
+**Troca AirPods** brings automatic AirPods switching between an **iPhone and a Linux PC**, in both directions. Press play on the PC and the AirPods come to the PC. Start playing anything on the iPhone and the PC releases them so the iPhone takes over. The two devices talk over Tailscale.
+
+- `linux/troca-airpods.py`: small daemon (BlueZ + MPRIS over D-Bus) with an HTTP endpoint bound to the Tailscale interface and protected by a bearer token.
+- The iOS app (SwiftUI + App Intents) runs a minimal mixable silent audio session **only while the AirPods are on the PC**. It is armed by a Shortcuts automation ("AirPods disconnected") and disarms itself when the AirPods arrive on the iPhone. While armed, it checks `secondaryAudioShouldBeSilencedHint` once per second (with timer tolerance) and calls `POST /soltar` when another app starts playing.
+- The `.ipa` is built unsigned on GitHub Actions. Install it with [xtool](https://github.com/xtool-org/xtool) from Linux, signed with your own Apple ID (no Mac needed).
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE). AirPods, iPhone e Apple são marcas da Apple Inc.; este projeto não tem ligação com a Apple.

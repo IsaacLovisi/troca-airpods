@@ -41,7 +41,7 @@ final class Vigia {
     private var observadores: [NSObjectProtocol] = []
 
     private init() {
-        endereco = defaults.string(forKey: "endereco") ?? "http://100.81.83.112:8765"
+        endereco = defaults.string(forKey: "endereco") ?? ""
         chave = defaults.string(forKey: "chave") ?? ""
         ativa = defaults.object(forKey: "ativa") as? Bool ?? true
         let central = NotificationCenter.default

@@ -1,0 +1,11 @@
+[Unit]
+Description=Troca AirPods (lado Linux)
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/env python3 %h/.local/bin/troca-airpods.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
