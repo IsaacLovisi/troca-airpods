@@ -1,0 +1,30 @@
+# Compila o app num Mac do GitHub (com o Xcode, que gera os metadados das ações do
+# Atalhos) e entrega um .ipa sem assinatura. No notebook, o xtool assina com o
+# Apple ID e instala pelo cabo.
+name: build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gerar projeto do Xcode
+        run: brew install xcodegen && xcodegen generate
+      - name: Compilar
+        run: |
+          xcodebuild -project TrocaAirPods.xcodeproj -target TrocaAirPods \
+            -configuration Release -sdk iphoneos SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO build | tail -30
+      - name: Empacotar
+        run: |
+          APP=build/Release-iphoneos/TrocaAirPods.app
+          ls "$APP" "$APP/Metadata.appintents"
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qr TrocaAirPods.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrocaAirPods
+          path: TrocaAirPods.ipa

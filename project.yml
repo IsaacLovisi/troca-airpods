@@ -1,0 +1,30 @@
+name: TrocaAirPods
+options:
+  bundleIdPrefix: io.github.lovesi
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  TrocaAirPods:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Troca AirPods
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # vigia o áudio em segundo plano só enquanto o fone está no notebook
+        UIBackgroundModes: [audio]
+        # o notebook é acessado pelo IP do Tailscale (o túnel já é criptografado)
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lovesi.TrocaAirPods
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
