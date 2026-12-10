@@ -8,9 +8,10 @@ import UserNotifications
 /// Para gastar o mínimo de bateria, só fica ligada enquanto o fone está no notebook:
 /// uma automação do Atalhos ("AirPods desconectou") chama `armar()`, e ela se desliga
 /// sozinha quando o fone chega no iPhone ou o notebook diz que não está mais com ele.
-/// Enquanto ligada, mantém uma sessão de áudio mínima (silêncio misturado aos outros
-/// sons, que é o que o iOS exige para o app continuar rodando) e lê uma vez por
-/// segundo se outro app começou a tocar. Rede só no momento da troca.
+/// Enquanto ligada, mantém uma sessão de áudio mínima e exclusiva (silêncio). Quando
+/// qualquer outro app começa a tocar, o iOS interrompe essa sessão e avisa o app na
+/// hora, mesmo em segundo plano: é o gatilho da troca. Sem leituras periódicas; rede
+/// só na troca e numa conferência a cada 5 minutos.
 @MainActor @Observable
 final class Vigia {
     static let shared = Vigia()
@@ -37,9 +38,7 @@ final class Vigia {
 
     private let defaults = UserDefaults.standard
     private var player: AVAudioPlayer?
-    private var leitura: Timer?
     private var conferencia: Timer?
-    private var tocavaAntes = false
     private var observadores: [NSObjectProtocol] = []
 
     private init() {
@@ -53,11 +52,14 @@ final class Vigia {
         })
         observadores.append(central.addObserver(forName: AVAudioSession.interruptionNotification,
                                                 object: nil, queue: .main) { [weak self] nota in
-            let tipo = (nota.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+            let info = nota.userInfo ?? [:]
+            let tipo = (info[AVAudioSessionInterruptionTypeKey] as? UInt)
                 .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let motivo = (info[AVAudioSessionInterruptionReasonKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionReason.init(rawValue:)) ?? .default
             MainActor.assumeIsolated {
-                // depois de uma ligação, por exemplo, retoma o silêncio se ainda estiver vigiando
-                if tipo == .ended, self?.estado == .vigiando { self?.player?.play() }
+                // outro app pegou o áudio (música, vídeo, áudio do WhatsApp, ligação)
+                if tipo == .began, motivo == .default { self?.outroAppTocou() }
             }
         })
     }
@@ -91,9 +93,7 @@ final class Vigia {
     }
 
     func desarmar() {
-        leitura?.invalidate()
         conferencia?.invalidate()
-        leitura = nil
         conferencia = nil
         player?.stop()
         player = nil
@@ -107,8 +107,10 @@ final class Vigia {
     private func ligarAudio() -> Bool {
         let sessao = AVAudioSession.sharedInstance()
         do {
-            // misturado: nunca interrompe nem abaixa o que estiver tocando
-            try sessao.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            // exclusiva: quando outro app tocar, o iOS interrompe esta sessão e avisa.
+            // Só liga quando o fone acabou de sair do iPhone, e aí o iOS já pausou o
+            // que tocava, então não interrompe nada seu.
+            try sessao.setCategory(.playback, mode: .default, options: [])
             // pede o mínimo de trabalho ao hardware de áudio (o iOS ajusta ao que der)
             try? sessao.setPreferredSampleRate(8000)
             try? sessao.setPreferredIOBufferDuration(0.5)
@@ -127,18 +129,8 @@ final class Vigia {
     }
 
     private func comecarLeitura() {
-        let sessao = AVAudioSession.sharedInstance()
-        tocavaAntes = sessao.secondaryAudioShouldBeSilencedHint
         estado = .vigiando
         aviso = nil
-
-        // uma leitura por segundo, com folga para o iOS agrupar com outras tarefas
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.ler() }
-        }
-        timer.tolerance = 0.5
-        RunLoop.main.add(timer, forMode: .common)
-        leitura = timer
 
         // se o fone foi guardado na caixinha, o notebook avisa e a vigia se desliga
         let confere = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
@@ -155,13 +147,13 @@ final class Vigia {
         }
     }
 
-    private func ler() {
-        // verdadeiro quando outro app toca áudio "principal" (música, vídeo, áudio do WhatsApp)
-        let tocando = AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint
-        if tocando && !tocavaAntes && !foneNoIPhone {
-            Task { await soltar() }
-        }
-        tocavaAntes = tocando
+    private func outroAppTocou() {
+        guard estado != .desligada else { return }
+        let pedir = estado == .vigiando && !foneNoIPhone
+        // o iOS já parou o silêncio; a vigia termina aqui e volta a ser ligada pela
+        // automação na próxima vez que o fone sair do iPhone
+        desarmar()
+        if pedir { Task { await soltar() } }
     }
 
     private func rotaMudou() {

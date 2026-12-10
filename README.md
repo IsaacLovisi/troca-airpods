@@ -26,8 +26,8 @@ A troca da Apple funciona pelo iCloud, que o Linux não tem. Aqui, o iPhone e o 
 O iOS não acorda nenhum app quando outro começa a tocar. Para perceber, o app precisa de uma sessão de áudio ativa, então ele **só fica ligado enquanto o AirPods está no computador**:
 
 1. Uma automação do Atalhos ("AirPods desconectou") chama a ação **Vigiar áudio do iPhone**, que roda em segundo plano sem abrir o app. Antes de ligar, ela confirma com o computador que o fone está mesmo lá.
-2. Enquanto vigia, o app toca silêncio **misturado** (nunca interrompe nem abaixa a sua música), pede ao iOS a menor taxa de amostragem e o maior buffer possíveis, e lê **uma vez por segundo** (com folga para o iOS agrupar) um valor do sistema que diz se outro app está tocando. Rede só no momento da troca.
-3. Assim que o AirPods chega no iPhone, o app desliga tudo e é suspenso. A cada 5 minutos ele também confere com o computador e desliga se o fone foi guardado na caixinha.
+2. Enquanto vigia, o app mantém uma sessão de áudio **exclusiva** tocando silêncio, com a menor taxa de amostragem e o maior buffer que o iOS permite. Quando qualquer outro app começa a tocar, o iOS interrompe essa sessão e avisa o app na hora, mesmo em segundo plano. Esse aviso é o gatilho da troca, então não há nenhuma leitura periódica. A sessão só liga quando o fone acabou de sair do iPhone, momento em que o iOS já pausou o que tocava, então ela não interrompe nada seu.
+3. Na troca, o app pede o fone ao computador e mostra uma notificação silenciosa, que some em 8 s. Uma automação do Atalhos ("quando receber notificação do Troca AirPods") roda **Definir Destino da Reprodução → AirPods**, e é isso que faz o iPhone pegar o fone na hora, porque o iOS não deixa um app escolher a saída de áudio sozinho. Assim que o AirPods chega no iPhone, o app desliga tudo e é suspenso. A cada 5 minutos ele também confere com o computador e desliga se o fone foi guardado na caixinha.
 
 ## O que você precisa
 
@@ -86,7 +86,10 @@ Na primeira vez, o iPhone pede para confiar no desenvolvedor: **Ajustes → Gera
 ### Configurar
 
 1. Abra o **Troca AirPods**, cole o **endereço** e a **chave** que o `--mostrar-chave` mostrou e toque em **Testar conexão**.
-2. No app **Atalhos** → **Automação** → **+** → **Bluetooth** → escolha o seu AirPods → **For Desconectado** → **Executar Imediatamente** → ação **Vigiar áudio do iPhone** (do app Troca AirPods).
+2. No app **Atalhos**, crie duas automações. No iOS 27 dá para pedir à Apple Intelligence em **Novo Atalho → Descrever um Atalho**, e depois conferir:
+   - *"Quando o AirPods Pro de <nome> desconectar do iPhone, execute a ação Vigiar áudio do iPhone do app Troca AirPods, sem pedir confirmação."*
+   - *"Quando eu receber uma notificação do app Troca AirPods, defina o destino da reprodução para AirPods Pro de <nome>, sem pedir confirmação."*
+3. Em **Ajustes → Bluetooth → (i) do AirPods → Conectar a Este iPhone**, deixe em **Automaticamente**.
 
 Pronto. Opcional: a ação **Puxar o AirPods para o iPhone** serve para Toque nas Costas, botão de Ação ou Siri ("Puxar o AirPods com Troca AirPods").
 
@@ -99,7 +102,7 @@ Faça um fork: o GitHub Actions compila em todo push (`.github/workflows/build.y
 **Troca AirPods** brings automatic AirPods switching between an **iPhone and a Linux PC**, in both directions. Press play on the PC and the AirPods come to the PC. Start playing anything on the iPhone and the PC releases them so the iPhone takes over. The two devices talk over Tailscale.
 
 - `linux/troca-airpods.py`: small daemon (BlueZ + MPRIS over D-Bus) with an HTTP endpoint bound to the Tailscale interface and protected by a bearer token.
-- The iOS app (SwiftUI + App Intents) runs a minimal mixable silent audio session **only while the AirPods are on the PC**. It is armed by a Shortcuts automation ("AirPods disconnected") and disarms itself when the AirPods arrive on the iPhone. While armed, it checks `secondaryAudioShouldBeSilencedHint` once per second (with timer tolerance) and calls `POST /soltar` when another app starts playing.
+- The iOS app (SwiftUI + App Intents) holds a minimal, non-mixable silent audio session **only while the AirPods are on the PC**. It is armed by a Shortcuts automation ("AirPods disconnected"). When any other app starts playing, iOS interrupts that session, even in the background, and the app calls `POST /soltar`. There is no polling. It then posts a passive notification, and a second Shortcuts automation reacts to it with "Set Playback Destination → AirPods", so the iPhone grabs the AirPods immediately.
 - The `.ipa` is built unsigned on GitHub Actions. Install it with [xtool](https://github.com/xtool-org/xtool) from Linux, signed with your own Apple ID (no Mac needed).
 
 ## Licença
