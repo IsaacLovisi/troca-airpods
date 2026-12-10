@@ -129,15 +129,17 @@ final class Vigia {
 
         // se o fone foi guardado na caixinha, o notebook avisa e a vigia se desliga
         let confere = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                Task { @MainActor in
-                    if await self?.foneNoNotebook() == false { self?.desarmar() }
-                }
-            }
+            MainActor.assumeIsolated { self?.conferir() }
         }
         confere.tolerance = 60
         RunLoop.main.add(confere, forMode: .common)
         conferencia = confere
+    }
+
+    private func conferir() {
+        Task {
+            if await foneNoNotebook() == false { desarmar() }
+        }
     }
 
     private func ler() {

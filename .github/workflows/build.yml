@@ -17,7 +17,9 @@ jobs:
         run: |
           xcodebuild -project TrocaAirPods.xcodeproj -target TrocaAirPods \
             -configuration Release -sdk iphoneos SYMROOT="$PWD/build" \
-            CODE_SIGNING_ALLOWED=NO build | tail -30
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:" build.log; tail -20 build.log; exit 1; }
+          grep -E "warning: .*Sources" build.log || true
       - name: Empacotar
         run: |
           APP=build/Release-iphoneos/TrocaAirPods.app
