@@ -22,6 +22,7 @@ final class Vigia {
 
     private(set) var estado: Estado = .desligada
     private(set) var ultimaTroca: Date?
+    private(set) var ultimaVigia: Date?
     private(set) var aviso: String?
 
     var endereco: String { didSet { defaults.set(endereco, forKey: "endereco") } }
@@ -72,13 +73,14 @@ final class Vigia {
     func armar() async {
         guard ativa, !chave.isEmpty, estado == .desligada, !foneNoIPhone else { return }
         estado = .verificando
-        // o notebook leva alguns segundos para terminar de conectar o fone
-        for tentativa in 0..<6 {
+        ultimaVigia = Date()
+        // o notebook pode levar vários segundos para terminar de conectar o fone
+        for tentativa in 0..<15 {
             if await foneNoNotebook() == true {
                 iniciar()
                 return
             }
-            if tentativa < 5 { try? await Task.sleep(for: .seconds(2)) }
+            if tentativa < 14 { try? await Task.sleep(for: .seconds(2)) }
         }
         estado = .desligada
     }

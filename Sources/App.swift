@@ -81,12 +81,16 @@ struct Tela: View {
     }
 
     private var detalhe: String {
-        if let quando = vigia.ultimaTroca {
+        if vigia.estado != .vigiando, let quando = vigia.ultimaTroca {
             return "Última troca: \(quando.formatted(.relative(presentation: .named)))"
         }
         switch vigia.estado {
         case .vigiando: return "O fone está no notebook"
-        default: return "Sem gasto de bateria"
+        default:
+            if let quando = vigia.ultimaVigia {
+                return "Última vigia: \(quando.formatted(.relative(presentation: .named)))"
+            }
+            return "Sem gasto de bateria"
         }
     }
 
