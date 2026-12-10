@@ -23,12 +23,16 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from gi.repository import Gio, GLib
 
 CONFIG = os.path.join(GLib.get_user_config_dir(), "troca-airpods", "config.json")
 GRAB_WAIT_S = 15
+# players (o Firefox, por exemplo) voltam a tocar sozinhos quando a saída de áudio
+# muda: logo depois do fone sair, isso não é um Play de verdade
+QUIET_AFTER_RELEASE_S = 15
 
 
 def log(*args):
@@ -128,11 +132,16 @@ class Players:
     """Players MPRIS da sessão: avisa quando algum dá Play e pausa todos."""
 
     def __init__(self, on_play):
+        """on_play(nome_do_player) quando algum player passa a tocar."""
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.bus.signal_subscribe(None, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                   "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player",
                                   Gio.DBusSignalFlags.NONE,
-                                  lambda *a: a[5].unpack()[1].get("PlaybackStatus") == "Playing" and on_play())
+                                  lambda *a: a[5].unpack()[1].get("PlaybackStatus") == "Playing" and on_play(a[1]))
+
+    def pause(self, name):
+        self.bus.call(name, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Pause",
+                      None, None, Gio.DBusCallFlags.NONE, 2000, None, None)
 
     def pause_all(self):
         names = self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
@@ -158,16 +167,24 @@ class Switch:
     def __init__(self, cfg):
         self.cfg = cfg
         self.airpods = AirPods(cfg["device"], self._airpods_changed)
-        self.players = Players(lambda: GLib.timeout_add(300, self._grab))
+        self.players = Players(self._played)
         self.pactl = shutil.which("pactl")
         self._grabbing = False
         self._muted_sink = None
+        self._quiet_until = 0.0
         self.server = None
         self.ip = None
         self._check_server()
         GLib.timeout_add_seconds(30, lambda: (self._check_server(), True)[1])
 
     # ---- computador -> fone
+    def _played(self, sender):
+        if time.monotonic() < self._quiet_until:
+            log("Player voltou a tocar sozinho logo após o fone sair: pausando de novo")
+            self.players.pause(sender)
+            return
+        GLib.timeout_add(300, self._grab)
+
     def _grab(self):
         if self.airpods.connected or self._grabbing or not self.airpods.path:
             return False
@@ -199,11 +216,13 @@ class Switch:
             GLib.timeout_add(1500, lambda: (self._finish(), False)[1])
         elif not connected:
             log("AirPods saiu: pausando os players")
+            self._quiet_until = time.monotonic() + QUIET_AFTER_RELEASE_S
             self.players.pause_all()
 
     # ---- iPhone -> fone
     def release(self):
         log("iPhone pediu o AirPods")
+        self._quiet_until = time.monotonic() + QUIET_AFTER_RELEASE_S
         self.players.pause_all()
         if self.airpods.connected:
             self.airpods.disconnect()
