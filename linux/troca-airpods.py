@@ -29,7 +29,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from gi.repository import Gio, GLib
 
 CONFIG = os.path.join(GLib.get_user_config_dir(), "troca-airpods", "config.json")
-GRAB_WAIT_S = 15
+GRAB_WAIT_S = 20
+# normal é o BlueZ responder em 2 a 5 s; às vezes (ex.: depois de muito tempo parado)
+# o fone pega o link mas trava nos perfis de áudio e o BlueZ só desiste em 20 s.
+# Aí é mais rápido derrubar e conectar de novo
+GRAB_RETRY_S = 6
 # players (o Firefox, por exemplo) voltam a tocar sozinhos quando a saída de áudio
 # muda: logo depois do fone sair, isso não é um Play de verdade
 QUIET_AFTER_RELEASE_S = 15
@@ -124,8 +128,8 @@ class AirPods:
     def connect(self, done=None):
         self._call("Connect", done)
 
-    def disconnect(self):
-        self._call("Disconnect")
+    def disconnect(self, done=None):
+        self._call("Disconnect", done)
 
 
 class Players:
@@ -170,6 +174,8 @@ class Switch:
         self.players = Players(self._played)
         self.pactl = shutil.which("pactl")
         self._grabbing = False
+        self._attempt = 0  # cada Connect pedido ao BlueZ; respostas de tentativas velhas são ignoradas
+        self._t0 = 0.0
         self._muted_sink = None
         self._quiet_until = 0.0
         self.server = None
@@ -189,10 +195,29 @@ class Switch:
         if self.airpods.connected or self._grabbing or not self.airpods.path:
             return False
         self._grabbing = True
+        self._t0 = t0 = time.monotonic()
         self._mute_output()
         log("Play aqui: conectando o AirPods")
-        self.airpods.connect(lambda ok: ok or self._finish())
-        GLib.timeout_add_seconds(GRAB_WAIT_S, lambda: (self._grabbing and self._finish(), False)[1])
+        self._connect()
+        GLib.timeout_add_seconds(GRAB_RETRY_S, self._retry, self._attempt)
+        GLib.timeout_add_seconds(GRAB_WAIT_S, lambda: (self._grabbing and t0 == self._t0 and self._finish(), False)[1])
+        return False
+
+    def _connect(self):
+        self._attempt += 1
+        attempt = self._attempt
+        self.airpods.connect(lambda ok: attempt == self._attempt and self._connect_done(ok))
+
+    def _connect_done(self, ok):
+        self._attempt += 1  # conectou ou falhou de vez: nada de nova tentativa
+        if not ok:
+            self._finish()
+
+    def _retry(self, attempt):
+        if self._grabbing and attempt == self._attempt:
+            log("O AirPods travou no meio da conexão: tentando de novo")
+            self._attempt += 1  # a resposta da tentativa travada não vale mais
+            self.airpods.disconnect(lambda _ok: self._grabbing and self._connect())
         return False
 
     def _mute_output(self):
@@ -214,7 +239,7 @@ class Switch:
         if connected and self._grabbing:
             # espera o PipeWire passar o áudio para o fone antes de devolver o alto-falante
             GLib.timeout_add(1500, lambda: (self._finish(), False)[1])
-        elif not connected:
+        elif not connected and not self._grabbing:
             log("AirPods saiu: pausando os players")
             self._quiet_until = time.monotonic() + QUIET_AFTER_RELEASE_S
             self.players.pause_all()
